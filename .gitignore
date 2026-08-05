@@ -1,0 +1,30 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# E2E Automation Exclusions
+e2e-automation/node_modules/
+e2e-automation/.env
+e2e-automation/logs/
+e2e-automation/screenshots/
+e2e-automation/mochawesome-report/
+e2e-automation/reports/*.csv
+e2e-automation/ExecutionReport.xlsx
+e2e-automation/appium.log
+
+# Debug XML Dumps
+view.xml
+view_app.xml
+view_signin.xml
