@@ -24,7 +24,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: e2e-automation/package-lock.json
       
@@ -39,10 +39,19 @@ jobs:
           appium driver install uiautomator2
       
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --info
+
+      - name: Create Artifact Directories
+        run: |
+          mkdir -p e2e-automation/logs
+          mkdir -p e2e-automation/screenshots
+          mkdir -p e2e-automation/mochawesome-report
+          mkdir -p e2e-automation/reports
 
       - name: Run Appium Server
-        run: appium --log-no-colors --log-timestamp > appium.log &
+        run: |
+          nohup appium --log-no-colors --log-timestamp > e2e-automation/appium.log 2>&1 &
+          sleep 10
         shell: bash
 
       - name: Run Tests on Android Emulator
@@ -69,4 +78,5 @@ jobs:
             e2e-automation/screenshots/
             e2e-automation/mochawesome-report/
             e2e-automation/reports/
-            appium.log
+            e2e-automation/appium.log
+          if-no-files-found: ignore
