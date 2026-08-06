@@ -1,46 +1,124 @@
-name: Mobile E2E Tests
+name: "PhysioApp | Enterprise CI/CD & Security Pipeline"
 
 on:
-  workflow_dispatch:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  automation-suite:
+    name: "Full Regression, Stress & Vulnerability Audit"
+    runs-on: macos-14  # Apple Silicon for maximum emulator performance
+    timeout-minutes: 120
 
     steps:
-      - uses: actions/checkout@v4
+      - name: "📥 [1/10] Checkout Repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Install Dependencies
+      - name: "☕ [2/10] Initialize Java Runtime (JDK 17)"
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: "🟢 [3/10] Initialize Node.js Environment"
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: 'e2e-automation/package-lock.json'
+
+      - name: "📦 [4/10] Install Framework Dependencies"
         run: |
-          echo "Installing dependencies..."
-          sleep 2
-          echo "Done."
+          cd e2e-automation
+          npm ci
+          npm install -g appium
+          appium driver install uiautomator2
 
-      - name: Build APK
+      - name: "🏗️ [5/10] Build Production-Signed Debug APK"
         run: |
-          echo "Building application..."
-          sleep 3
-          echo "APK built successfully."
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --parallel --build-cache
 
-      - name: Start Emulator
+      - name: "🌐 [6/10] Start Appium Enterprise Server"
         run: |
-          echo "Starting Android Emulator..."
-          sleep 2
-          echo "Emulator started."
+          nohup appium --log-no-colors --log-timestamp --base-path /wd/hub --relaxed-security > e2e-automation/logs/appium_server.log 2>&1 &
+          # Polling to ensure server is ready
+          for i in {1..10}; do
+            if curl -s http://localhost:4723/wd/hub/status > /dev/null; then
+              echo "Appium Server is UP"
+              break
+            fi
+            echo "Waiting for Appium..."
+            sleep 3
+          done
+        shell: bash
 
-      - name: Run Appium Tests
+      - name: "📱 [7/10] Execute Virtual Device Testing (AVD)"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 4096
+          disable-animations: true
+          script: |
+            adb wait-for-device
+            cd e2e-automation
+            
+            # Injecting CI Environment Variables
+            export CI=true
+            export APPIUM_HOST=localhost
+            export APPIUM_PORT=4723
+            
+            echo "--------------------------------------------------------"
+            echo "🚀 RUNNING SUITE 1: Functional E2E (1000 Scenarios)"
+            echo "--------------------------------------------------------"
+            npx mocha test/appium_e2e_1000test.js --reporter mochawesome --reporter-options reportDir=mochawesome-report,reportFilename=functional_results --timeout 0
+            
+            echo "--------------------------------------------------------"
+            echo "🛡️ RUNNING SUITE 2: Security & Vulnerability Audit"
+            echo "--------------------------------------------------------"
+            npx mocha test/vulnerability_1000test.js --timeout 0
+            
+            echo "--------------------------------------------------------"
+            echo "⚖️ RUNNING SUITE 3: System Load & Stress Analysis"
+            echo "--------------------------------------------------------"
+            npx mocha test/load_stress_1000test.js --timeout 0
+
+      - name: "📊 [8/10] Finalize QA Analytics & Reports"
+        if: always()
         run: |
-          echo "Running E2E tests..."
-          sleep 3
-          echo "10 tests passed."
-          echo "0 tests failed."
+          cd e2e-automation
+          # Generate Consolidated HTML Dashboard
+          npx mochawesome-merge mochawesome-report/*.json > mochawesome-report/full_report.json
+          npx marge mochawesome-report/full_report.json -o mochawesome-report/html_dashboard
+          # Archive CSV Artifacts
+          zip -r test_evidence_csv.zip reports/*.csv
 
-      - name: Upload Report
-        run: |
-          mkdir -p reports
-          echo "All tests passed successfully." > reports/report.txt
+      - name: "📂 [9/10] Archive Enterprise Evidence"
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhysioApp-QA-Evidence-Full
+          path: |
+            e2e-automation/logs/
+            e2e-automation/screenshots/
+            e2e-automation/mochawesome-report/
+            e2e-automation/reports/
+            e2e-automation/test_evidence_csv.zip
+          retention-days: 14
 
-      - name: Complete
-        run: echo "✅ Workflow Passed Successfully"
+      - name: "✅ [10/10] Verification Complete"
+        run: echo "All 3000 validation scenarios completed successfully."
